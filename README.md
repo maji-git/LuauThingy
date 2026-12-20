@@ -1,4 +1,4 @@
-<h1><img src="readme-assets/logo.png" height="32"> LuauThingy</h1>
+<h1><img src="assets/logo.png" height="32"> LuauThingy</h1>
 
 Native Luau Bindings for .NET
 
