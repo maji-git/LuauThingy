@@ -1,0 +1,167 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <Import Project="LuauThingy.Native.props" />
+
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <EnableDefaultItems>false</EnableDefaultItems>
+    <IsPackable>false</IsPackable>
+    <ProduceReferenceAssembly>false</ProduceReferenceAssembly>
+  </PropertyGroup>
+
+  <PropertyGroup>
+    <LuauSourceDirectory>$([MSBuild]::NormalizeDirectory('$(MSBuildThisFileDirectory)', '..', 'luau'))</LuauSourceDirectory>
+    <LuauLinkage Condition="'$(LuauLinkage)' == ''">shared</LuauLinkage>
+    <LuauLibrary Condition="'$(LuauLibrary)' == ''">luau</LuauLibrary>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <None Include="CMakeLists.txt;src/**;LuauThingy.Native.props;LuauThingy.Native.targets" />
+  </ItemGroup>
+
+  <Target Name="BuildLuauForHost" BeforeTargets="BeforeBuild">
+    <PropertyGroup>
+      <_LuauHostRuntimeIdentifier>$(RuntimeIdentifier)</_LuauHostRuntimeIdentifier>
+      <_LuauHostRuntimeIdentifier Condition="'$(_LuauHostRuntimeIdentifier)' == ''">$(NETCoreSdkPortableRuntimeIdentifier)</_LuauHostRuntimeIdentifier>
+    </PropertyGroup>
+
+    <MSBuild Projects="$(MSBuildProjectFullPath)"
+             Targets="BuildLuau"
+             Properties="LuauRuntimeIdentifier=$(_LuauHostRuntimeIdentifier);LuauLinkage=shared;LuauThingyNativeConfiguration=$(LuauThingyNativeConfiguration)"
+             RemoveProperties="TargetFramework;RuntimeIdentifier;Platform" />
+  </Target>
+
+  <Target Name="ResolveLuauPaths">
+    <Error Text="LuauThingy.Native has no build set up for '$(LuauRuntimeIdentifier)'. Supported runtime identifiers: $(LuauThingyNativeSupportedRuntimeIdentifiers)."
+           Condition="!$([System.String]::new(';$(LuauThingyNativeSupportedRuntimeIdentifiers);').Contains(';$(LuauRuntimeIdentifier);'))" />
+    <Error Text="LuauThingy.Native has no build set up for the library '$(LuauLibrary)'."
+           Condition="'$(LuauLibrary)' != 'luau' and '$(LuauLibrary)' != 'luau_analysis'" />
+    <Error Text="Static linking is not supported for '$(LuauLibrary)'."
+           Condition="'$(LuauLibrary)' != 'luau' and '$(LuauLinkage)' != 'shared'" />
+    <Error Text="Luau sources are missing. Run 'git submodule update --init luau'."
+           Condition="!Exists('$(LuauSourceDirectory)VM/include/lua.h')" />
+
+    <PropertyGroup>
+      <_LuauOS>$(LuauRuntimeIdentifier.Split('-')[0])</_LuauOS>
+      <_LuauArchitecture>$(LuauRuntimeIdentifier.Split('-')[1])</_LuauArchitecture>
+    </PropertyGroup>
+
+    <PropertyGroup Condition="'$(_LuauOS)' == 'win'">
+      <_LuauFileName Condition="'$(LuauLinkage)' == 'shared'">$(LuauLibrary).dll</_LuauFileName>
+      <_LuauFileName Condition="'$(LuauLinkage)' == 'static'">$(LuauLibrary).lib</_LuauFileName>
+      <_LuauCMakeArguments Condition="'$(_LuauArchitecture)' == 'x64'">-A x64</_LuauCMakeArguments>
+      <_LuauCMakeArguments Condition="'$(_LuauArchitecture)' == 'arm64'">-A ARM64</_LuauCMakeArguments>
+      <_LuauCMakeArguments Condition="'$(LuauThingyCMakeToolset)' != ''">$(_LuauCMakeArguments) -T $(LuauThingyCMakeToolset)</_LuauCMakeArguments>
+    </PropertyGroup>
+
+    <PropertyGroup Condition="'$(_LuauOS)' != 'win'">
+      <_LuauFileName Condition="'$(LuauLinkage)' == 'shared'">lib$(LuauLibrary).so</_LuauFileName>
+      <_LuauFileName Condition="'$(LuauLinkage)' == 'shared' and '$(_LuauOS)' == 'osx'">lib$(LuauLibrary).dylib</_LuauFileName>
+      <_LuauFileName Condition="'$(LuauLinkage)' == 'static'">lib$(LuauLibrary).a</_LuauFileName>
+      <_LuauCMakeArguments>-DCMAKE_BUILD_TYPE=$(LuauThingyNativeConfiguration)</_LuauCMakeArguments>
+    </PropertyGroup>
+
+    <PropertyGroup Condition="'$(_LuauOS)' == 'osx'">
+      <_LuauCMakeArguments>$(_LuauCMakeArguments) -DCMAKE_OSX_DEPLOYMENT_TARGET=12.0</_LuauCMakeArguments>
+      <_LuauCMakeArguments Condition="'$(_LuauArchitecture)' == 'x64'">$(_LuauCMakeArguments) -DCMAKE_OSX_ARCHITECTURES=x86_64</_LuauCMakeArguments>
+      <_LuauCMakeArguments Condition="'$(_LuauArchitecture)' == 'arm64'">$(_LuauCMakeArguments) -DCMAKE_OSX_ARCHITECTURES=arm64</_LuauCMakeArguments>
+    </PropertyGroup>
+
+    <PropertyGroup Condition="'$(_LuauOS)' == 'android'">
+      <_LuauCMakeArguments>$(_LuauCMakeArguments) -DANDROID_PLATFORM=android-21 -DANDROID_STL=c++_static</_LuauCMakeArguments>
+      <_LuauCMakeArguments Condition="'$(_LuauArchitecture)' == 'x64'">$(_LuauCMakeArguments) -DANDROID_ABI=x86_64</_LuauCMakeArguments>
+      <_LuauCMakeArguments Condition="'$(_LuauArchitecture)' == 'arm64'">$(_LuauCMakeArguments) -DANDROID_ABI=arm64-v8a</_LuauCMakeArguments>
+    </PropertyGroup>
+
+    <PropertyGroup>
+      <_LuauSharedLibraries>OFF</_LuauSharedLibraries>
+      <_LuauSharedLibraries Condition="'$(LuauLinkage)' == 'shared'">ON</_LuauSharedLibraries>
+      <_LuauAssetDirectory>static</_LuauAssetDirectory>
+      <_LuauAssetDirectory Condition="'$(LuauLinkage)' == 'shared'">native</_LuauAssetDirectory>
+      <_LuauAssetDirectory Condition="'$(LuauLibrary)' == 'luau_analysis'">analysis</_LuauAssetDirectory>
+      <_LuauBuildPrefix Condition="'$(LuauLibrary)' == 'luau_analysis'">analysis-</_LuauBuildPrefix>
+      <_LuauToolsetSuffix Condition="'$(LuauThingyCMakeToolset)' != ''">-$(LuauThingyCMakeToolset)</_LuauToolsetSuffix>
+      <_LuauBuildDirectory>$([MSBuild]::NormalizePath('$(MSBuildThisFileDirectory)', 'build', '$(LuauRuntimeIdentifier)', '$(_LuauBuildPrefix)$(LuauLinkage)-$(LuauThingyNativeConfiguration)$(_LuauToolsetSuffix)'))</_LuauBuildDirectory>
+      <_LuauBuiltLibrary>$([MSBuild]::NormalizePath('$(_LuauBuildDirectory)', 'out', '$(_LuauFileName)'))</_LuauBuiltLibrary>
+      <_LuauStoredLibrary>$([MSBuild]::NormalizePath('$(LuauThingyNativeBinariesRoot)', '$(LuauRuntimeIdentifier)', '$(_LuauAssetDirectory)', '$(_LuauFileName)'))</_LuauStoredLibrary>
+    </PropertyGroup>
+
+    <ItemGroup>
+      <_LuauSource Include="$(MSBuildThisFileDirectory)CMakeLists.txt" />
+      <_LuauSource Include="$(MSBuildThisFileDirectory)src/*" Condition="'$(LuauLibrary)' == 'luau'" />
+      <_LuauSource Include="$(MSBuildThisFileDirectory)src/analysis/*" Condition="'$(LuauLibrary)' == 'luau_analysis'" />
+      <_LuauSource Include="$(LuauSourceDirectory)%(_LuauModule.Identity)/**/*.cpp;$(LuauSourceDirectory)%(_LuauModule.Identity)/**/*.h" />
+    </ItemGroup>
+  </Target>
+
+  <ItemGroup>
+    <_LuauModule Include="Common;Ast;Bytecode;Compiler;VM" />
+    <_LuauModule Include="CodeGen" Condition="'$(LuauLibrary)' == 'luau'" />
+    <_LuauModule Include="Config;Analysis" Condition="'$(LuauLibrary)' == 'luau_analysis'" />
+  </ItemGroup>
+
+  <Target Name="BuildLuau" DependsOnTargets="ResolveLuauPaths;CompileLuau;StoreLuau" Returns="$(_LuauStoredLibrary)" />
+
+  <Target Name="CompileLuau" Inputs="@(_LuauSource)" Outputs="$(_LuauBuiltLibrary)" Condition="'$(LuauThingyUsePrebuilt)' != 'true'">
+    <Error Text="Luau for '$(LuauRuntimeIdentifier)' can only be compiled on Windows." Condition="'$(_LuauOS)' == 'win' and !$([MSBuild]::IsOSPlatform('Windows'))" />
+    <Error Text="Luau for '$(LuauRuntimeIdentifier)' can only be compiled on Linux." Condition="'$(_LuauOS)' == 'linux' and !$([MSBuild]::IsOSPlatform('Linux'))" />
+    <Error Text="Luau for '$(LuauRuntimeIdentifier)' can only be compiled on macOS." Condition="'$(_LuauOS)' == 'osx' and !$([MSBuild]::IsOSPlatform('OSX'))" />
+    <Error Text="Luau for '$(LuauRuntimeIdentifier)' can only be compiled on a machine with the same architecture."
+           Condition="'$(_LuauOS)' == 'linux' and '$(_LuauArchitecture)' != '$([System.Runtime.InteropServices.RuntimeInformation]::OSArchitecture.ToString().ToLowerInvariant())'" />
+
+    <PropertyGroup Condition="'$(CMakeExe)' == ''">
+      <_VsWhere>$(MSBuildProgramFiles32)\Microsoft Visual Studio\Installer\vswhere.exe</_VsWhere>
+    </PropertyGroup>
+
+    <Exec Command="&quot;$(_VsWhere)&quot; -latest -products * -find Common7\IDE\CommonExtensions\Microsoft\CMake\CMake\bin\cmake.exe"
+          Condition="'$(CMakeExe)' == '' and $([MSBuild]::IsOSPlatform('Windows')) and Exists('$(_VsWhere)')"
+          ConsoleToMSBuild="true"
+          IgnoreExitCode="true"
+          StandardOutputImportance="low">
+      <Output TaskParameter="ConsoleOutput" PropertyName="_VsCMake" />
+    </Exec>
+
+    <PropertyGroup Condition="'$(CMakeExe)' == ''">
+      <CMakeExe>cmake</CMakeExe>
+      <CMakeExe Condition="'$(_VsCMake)' != '' and Exists('$(_VsCMake)')">$(_VsCMake)</CMakeExe>
+    </PropertyGroup>
+
+    <PropertyGroup Condition="'$(_LuauOS)' == 'android' and '$(LuauThingyAndroidNdk)' == ''">
+      <LuauThingyAndroidNdk Condition="'$(ANDROID_NDK_HOME)' != ''">$(ANDROID_NDK_HOME)</LuauThingyAndroidNdk>
+      <LuauThingyAndroidNdk Condition="'$(LuauThingyAndroidNdk)' == ''">$(ANDROID_NDK_ROOT)</LuauThingyAndroidNdk>
+      <_LuauAndroidSdk>$(AndroidSdkDirectory)</_LuauAndroidSdk>
+      <_LuauAndroidSdk Condition="'$(_LuauAndroidSdk)' == ''">$(ANDROID_HOME)</_LuauAndroidSdk>
+      <_LuauAndroidSdk Condition="'$(_LuauAndroidSdk)' == '' and $([MSBuild]::IsOSPlatform('Windows'))">$(LOCALAPPDATA)/Android/Sdk</_LuauAndroidSdk>
+      <_LuauAndroidSdk Condition="'$(_LuauAndroidSdk)' == '' and $([MSBuild]::IsOSPlatform('OSX'))">$(HOME)/Library/Android/sdk</_LuauAndroidSdk>
+      <_LuauAndroidSdk Condition="'$(_LuauAndroidSdk)' == ''">$(HOME)/Android/Sdk</_LuauAndroidSdk>
+    </PropertyGroup>
+
+    <ItemGroup Condition="'$(_LuauOS)' == 'android' and '$(LuauThingyAndroidNdk)' == ''">
+      <_LuauAndroidToolchain Include="$(_LuauAndroidSdk)/ndk/*/build/cmake/android.toolchain.cmake" />
+    </ItemGroup>
+
+    <PropertyGroup Condition="'$(_LuauOS)' == 'android'">
+      <_LuauAndroidToolchainFile Condition="'$(LuauThingyAndroidNdk)' == ''">%(_LuauAndroidToolchain.FullPath)</_LuauAndroidToolchainFile>
+      <_LuauAndroidToolchainFile Condition="'$(LuauThingyAndroidNdk)' != ''">$([MSBuild]::NormalizePath('$(LuauThingyAndroidNdk)', 'build', 'cmake', 'android.toolchain.cmake'))</_LuauAndroidToolchainFile>
+      <_LuauCMakeArguments>$(_LuauCMakeArguments) -DCMAKE_TOOLCHAIN_FILE=&quot;$(_LuauAndroidToolchainFile)&quot;</_LuauCMakeArguments>
+      <_LuauNinja Condition="'$(_VsCMake)' != ''">$([MSBuild]::NormalizePath('$([System.IO.Path]::GetDirectoryName('$(CMakeExe)'))', '..', '..', 'Ninja', 'ninja.exe'))</_LuauNinja>
+      <_LuauCMakeArguments Condition="$([MSBuild]::IsOSPlatform('Windows'))">$(_LuauCMakeArguments) -G Ninja</_LuauCMakeArguments>
+      <_LuauCMakeArguments Condition="'$(_LuauNinja)' != '' and Exists('$(_LuauNinja)')">$(_LuauCMakeArguments) -DCMAKE_MAKE_PROGRAM=&quot;$(_LuauNinja)&quot;</_LuauCMakeArguments>
+    </PropertyGroup>
+
+    <Error Text="No Android NDK was found. Install one with the Android SDK manager or set LuauThingyAndroidNdk."
+           Condition="'$(_LuauOS)' == 'android' and !Exists('$(_LuauAndroidToolchainFile)')" />
+
+    <Message Text="Building $(LuauLibrary) ($(LuauRuntimeIdentifier), $(LuauLinkage), $(LuauThingyNativeConfiguration))" Importance="high" />
+    <Exec Command="&quot;$(CMakeExe)&quot; -S &quot;$(MSBuildProjectDirectory)&quot; -B &quot;$(_LuauBuildDirectory)&quot; $(_LuauCMakeArguments) -DLUAU_LIBRARY=$(LuauLibrary) -DBUILD_SHARED_LIBS=$(_LuauSharedLibraries)" StandardOutputImportance="low" />
+    <Exec Command="&quot;$(CMakeExe)&quot; --build &quot;$(_LuauBuildDirectory)&quot; --config $(LuauThingyNativeConfiguration) --parallel" StandardOutputImportance="low" />
+    <Error Text="CMake finished without producing '$(_LuauBuiltLibrary)'." Condition="!Exists('$(_LuauBuiltLibrary)')" />
+    <Touch Files="$(_LuauBuiltLibrary)" />
+  </Target>
+
+  <Target Name="StoreLuau">
+    <Error Text="LuauThingyUsePrebuilt is set, but '$(_LuauStoredLibrary)' does not exist." Condition="'$(LuauThingyUsePrebuilt)' == 'true' and !Exists('$(_LuauStoredLibrary)')" />
+    <Copy Condition="'$(LuauThingyUsePrebuilt)' != 'true'" SourceFiles="$(_LuauBuiltLibrary)" DestinationFiles="$(_LuauStoredLibrary)" SkipUnchangedFiles="true" />
+  </Target>
+
+</Project>

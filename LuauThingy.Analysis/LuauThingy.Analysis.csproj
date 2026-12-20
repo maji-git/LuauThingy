@@ -1,0 +1,39 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <IsAotCompatible>true</IsAotCompatible>
+    <GenerateDocumentationFile>true</GenerateDocumentationFile>
+  </PropertyGroup>
+
+  <PropertyGroup>
+    <PackageId>LuauThingy.Analysis</PackageId>
+    <MinVerTagPrefix>v</MinVerTagPrefix>
+    <Authors>mawji</Authors>
+    <PackageLicenseExpression>MIT</PackageLicenseExpression>
+    <PackageReadmeFile>README.md</PackageReadmeFile>
+    <PackageIcon>logo.png</PackageIcon>
+    <PublishRepositoryUrl>true</PublishRepositoryUrl>
+    <Description>Luau type checker and linter for C#</Description>
+    <GeneratePackageOnBuild Condition="'$(Configuration)' == 'Release' and '$(_IsPacking)' != 'true'">true</GeneratePackageOnBuild>
+    <PackageTags>luau;lua;analysis;typechecker;linter;nativeaot</PackageTags>
+    <TargetsForTfmSpecificContentInPackage>$(TargetsForTfmSpecificContentInPackage);AddLuauToPackage</TargetsForTfmSpecificContentInPackage>
+    <LuauThingyPackLibrary>luau_analysis</LuauThingyPackLibrary>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="MinVer" Version="8.0.0">
+      <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
+      <PrivateAssets>all</PrivateAssets>
+    </PackageReference>
+  </ItemGroup>
+
+  <ItemGroup>
+    <None Include="../README.md" Pack="true" PackagePath="/" />
+    <None Include="../assets/logo.png" Pack="true" PackagePath="/" />
+  </ItemGroup>
+
+</Project>

@@ -1,0 +1,10 @@
+<Project>
+
+  <PropertyGroup>
+    <LuauThingyNativeSupportedRuntimeIdentifiers>win-x64;win-arm64;linux-x64;linux-arm64;osx-x64;osx-arm64;android-arm64;android-x64</LuauThingyNativeSupportedRuntimeIdentifiers>
+    <LuauThingyNativeConfiguration Condition="'$(LuauThingyNativeConfiguration)' == ''">Release</LuauThingyNativeConfiguration>
+    <LuauThingyNativeProject>$([MSBuild]::NormalizePath('$(MSBuildThisFileDirectory)', 'LuauThingy.Native.csproj'))</LuauThingyNativeProject>
+    <LuauThingyNativeBinariesRoot>$([MSBuild]::NormalizeDirectory('$(MSBuildThisFileDirectory)', 'runtimes'))</LuauThingyNativeBinariesRoot>
+  </PropertyGroup>
+
+</Project>

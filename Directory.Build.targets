@@ -1,0 +1,3 @@
+<Project>
+  <Import Project="LuauThingy.Native/LuauThingy.Native.targets" Condition="'$(UsingMicrosoftNETSdk)' == 'true' and '$(MSBuildProjectName)' != 'LuauThingy.Native'" />
+</Project>

@@ -1,0 +1,32 @@
+<Project>
+
+  <PropertyGroup>
+    <_LuauThingyLinkStatically Condition="('$(LuauThingyStaticLinked)' == 'true' or '$(LuauThingyStaticLinked)' == 'enable' or '$(LuauThingyStaticLinked)' == 'enabled') and '$(PublishAot)' == 'true'">true</_LuauThingyLinkStatically>
+    <LinkStandardCPlusPlusLibrary Condition="'$(LinkStandardCPlusPlusLibrary)' == '' and '$(_LuauThingyLinkStatically)' == 'true' and !$(RuntimeIdentifier.StartsWith('android'))">true</LinkStandardCPlusPlusLibrary>
+  </PropertyGroup>
+
+  <Target Name="AddLuauThingyStaticLibrary"
+          BeforeTargets="SetupOSSpecificProps"
+          Condition="'$(_LuauThingyLinkStatically)' == 'true'">
+    <ItemGroup>
+      <_LuauThingyStaticLibrary Include="$([MSBuild]::NormalizeDirectory('$(MSBuildThisFileDirectory)', '..', 'static', '$(RuntimeIdentifier)'))*" />
+    </ItemGroup>
+
+    <Error Text="The LuauThingy package has no static library for '$(RuntimeIdentifier)'. Disable LuauThingyStaticLinked to use the shared library."
+           Condition="'@(_LuauThingyStaticLibrary)' == ''" />
+
+    <ItemGroup>
+      <DirectPInvoke Include="luau" />
+      <NativeLibrary Include="@(_LuauThingyStaticLibrary)" />
+    </ItemGroup>
+  </Target>
+
+  <Target Name="RemoveLuauThingySharedLibraryFromPublish"
+          AfterTargets="ComputeResolvedFilesToPublishList"
+          Condition="'$(_LuauThingyLinkStatically)' == 'true'">
+    <ItemGroup>
+      <ResolvedFileToPublish Remove="@(ResolvedFileToPublish)" Condition="'%(ResolvedFileToPublish.NuGetPackageId)' == 'LuauThingy' and '%(ResolvedFileToPublish.AssetType)' == 'native'" />
+    </ItemGroup>
+  </Target>
+
+</Project>

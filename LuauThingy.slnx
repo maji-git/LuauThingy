@@ -1,0 +1,7 @@
+<Solution>
+  <Project Path="LuauThingy.Analysis/LuauThingy.Analysis.csproj" />
+  <Project Path="LuauThingy.Analysis.Tests/LuauThingy.Analysis.Tests.csproj" />
+  <Project Path="LuauThingy.Native/LuauThingy.Native.csproj" />
+  <Project Path="LuauThingy.Tests/LuauThingy.Tests.csproj" />
+  <Project Path="LuauThingy/LuauThingy.csproj" />
+</Solution>

@@ -1,0 +1,181 @@
+name: Build
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  DOTNET_NOLOGO: true
+  DOTNET_CLI_TELEMETRY_OPTOUT: true
+
+jobs:
+  native:
+    name: Luau (${{ matrix.rid }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - rid: win-x64
+            runner: windows-latest
+          - rid: win-arm64
+            runner: windows-11-arm
+          - rid: linux-x64
+            runner: ubuntu-latest
+            container: quay.io/pypa/manylinux_2_28_x86_64
+          - rid: linux-arm64
+            runner: ubuntu-24.04-arm
+            container: quay.io/pypa/manylinux_2_28_aarch64
+          - rid: osx-x64
+            runner: macos-latest
+          - rid: osx-arm64
+            runner: macos-latest
+          - rid: android-x64
+            runner: ubuntu-latest
+          - rid: android-arm64
+            runner: ubuntu-latest
+    runs-on: ${{ matrix.runner }}
+    container: ${{ matrix.container }}
+    env:
+      DOTNET_SYSTEM_GLOBALIZATION_INVARIANT: true
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          submodules: true
+      - uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: 10.0.x
+      - run: dotnet msbuild LuauThingy.Native -t:BuildLuau -p:LuauRuntimeIdentifier=${{ matrix.rid }} -p:LuauLinkage=shared
+      - run: dotnet msbuild LuauThingy.Native -t:BuildLuau -p:LuauRuntimeIdentifier=${{ matrix.rid }} -p:LuauLinkage=static
+      - run: dotnet msbuild LuauThingy.Native -t:BuildLuau -p:LuauRuntimeIdentifier=${{ matrix.rid }} -p:LuauLibrary=luau_analysis
+      - uses: actions/upload-artifact@v7
+        with:
+          name: native-${{ matrix.rid }}
+          path: LuauThingy.Native/runtimes
+          if-no-files-found: error
+
+  pack:
+    name: Package
+    needs: native
+    runs-on: ubuntu-latest
+    env:
+      LuauThingyUsePrebuilt: true
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          submodules: true
+          fetch-depth: 0
+      - uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: 10.0.x
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: native-*
+          path: LuauThingy.Native/runtimes
+          merge-multiple: true
+      - run: dotnet pack LuauThingy -o package -p:LuauThingyPackRuntimeIdentifiers=all
+      - run: dotnet pack LuauThingy.Analysis -o package -p:LuauThingyPackRuntimeIdentifiers=all
+      - uses: actions/upload-artifact@v7
+        with:
+          name: package
+          path: package/*.nupkg
+          if-no-files-found: error
+
+  test:
+    name: Test (${{ matrix.rid }})
+    needs: pack
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - rid: win-x64
+            runner: windows-latest
+          - rid: win-arm64
+            runner: windows-11-arm
+          - rid: linux-x64
+            runner: ubuntu-latest
+          - rid: linux-arm64
+            runner: ubuntu-24.04-arm
+          - rid: osx-x64
+            runner: macos-15-intel
+          - rid: osx-arm64
+            runner: macos-latest
+    runs-on: ${{ matrix.runner }}
+    defaults:
+      run:
+        shell: bash
+    env:
+      LuauThingyUsePrebuilt: true
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          submodules: true
+      - uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: 10.0.x
+      - uses: actions/download-artifact@v8
+        with:
+          name: native-${{ matrix.rid }}
+          path: LuauThingy.Native/runtimes
+      - uses: actions/download-artifact@v8
+        with:
+          name: package
+          path: package
+      - name: Run the tests
+        run: |
+          dotnet test LuauThingy.Tests
+          dotnet test LuauThingy.Analysis.Tests
+      - name: Use the packages in a NativeAOT app with Luau linked statically
+        env:
+          RestoreAdditionalProjectSources: ${{ github.workspace }}/package
+        run: |
+          version=$(basename package/LuauThingy.[0-9]*.nupkg .nupkg)
+          version=${version#LuauThingy.}
+          cd "$RUNNER_TEMP"
+          dotnet new console --aot --framework net10.0 -o smoke
+          cd smoke
+          dotnet add package LuauThingy --version "$version"
+          dotnet add package LuauThingy.Analysis --version "$version"
+          cat > Program.cs <<'EOF'
+          using LuauThingy;
+          using LuauThingy.Analysis;
+
+          using LuauAnalyzer analyzer = new(new LuauAnalyzerOptions { ReadSource = _ => "local value: number = 'text'\nprint(value)", Mode = LuauMode.Strict });
+
+          if (analyzer.Check("main") is not [{ Code: "TypeMismatch" }])
+          {
+              return 2;
+          }
+
+          using LuaState state = new();
+          state.OpenLibs();
+          state.DoString("local ok = pcall(error, 'x') return ok and 0 or 42");
+          return state.ToInteger(-1) == 42 ? 0 : 1;
+          EOF
+          dotnet publish -r ${{ matrix.rid }} -p:LuauThingyStaticLinked=true -o out
+          test -z "$(find out -name '*luau.*' ! -iname 'luauthingy.*')"
+          ./out/smoke
+
+  publish:
+    name: Publish
+    needs: test
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    permissions:
+      id-token: write
+    steps:
+      - uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: 10.0.x
+      - uses: actions/download-artifact@v8
+        with:
+          name: package
+          path: package
+      - uses: NuGet/login@v1
+        id: login
+        with:
+          user: ${{ secrets.NUGET_USER }}
+      - run: dotnet nuget push "package/*.nupkg" --api-key "${{ steps.login.outputs.NUGET_API_KEY }}" --source https://api.nuget.org/v3/index.json --skip-duplicate

@@ -1,0 +1,7 @@
+.vs/
+.idea/
+*.user
+bin/
+obj/
+/LuauThingy.Native/build/
+/LuauThingy.Native/runtimes/

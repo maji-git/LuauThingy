@@ -1,0 +1,94 @@
+<Project>
+
+  <Import Project="LuauThingy.Native.props" Condition="'$(LuauThingyNativeProject)' == ''" />
+
+  <PropertyGroup>
+    <_LuauThingyStaticLinkRequested Condition="'$(LuauThingyStaticLinked)' == 'true' or '$(LuauThingyStaticLinked)' == 'enable' or '$(LuauThingyStaticLinked)' == 'enabled'">true</_LuauThingyStaticLinkRequested>
+    <_LuauThingyLinkStatically Condition="'$(_LuauThingyStaticLinkRequested)' == 'true' and '$(PublishAot)' == 'true'">true</_LuauThingyLinkStatically>
+    <_LuauThingyNeedsNative Condition="'$(OutputType)' == 'Exe' or '$(OutputType)' == 'WinExe' or '$(IsTestProject)' == 'true' or '$(LuauThingyCopyNative)' == 'true'">true</_LuauThingyNeedsNative>
+    <LinkStandardCPlusPlusLibrary Condition="'$(LinkStandardCPlusPlusLibrary)' == '' and '$(_LuauThingyLinkStatically)' == 'true' and !$(RuntimeIdentifier.StartsWith('android'))">true</LinkStandardCPlusPlusLibrary>
+    <_LuauThingyGlobalPropertiesToRemove>TargetFramework;RuntimeIdentifier;RuntimeIdentifiers;Platform;PlatformTarget;SelfContained;PublishAot;PublishTrimmed;PublishSingleFile;PublishProfile;PublishDir;OutputPath;OutDir;LuauThingyStaticLinked;LuauThingyCopyNative;LuauThingyRuntimeIdentifier;NoBuild;_IsPublishing</_LuauThingyGlobalPropertiesToRemove>
+  </PropertyGroup>
+
+  <PropertyGroup>
+    <LuauThingyNativeLibraries Condition="'$(LuauThingyNativeLibraries)' == ''">luau</LuauThingyNativeLibraries>
+    <LuauThingyPackLibrary Condition="'$(LuauThingyPackLibrary)' == ''">luau</LuauThingyPackLibrary>
+  </PropertyGroup>
+
+  <Target Name="ResolveLuauThingyRuntimeIdentifier" Condition="'$(_LuauThingyNeedsNative)' == 'true'">
+    <PropertyGroup>
+      <LuauThingyRuntimeIdentifier Condition="'$(LuauThingyRuntimeIdentifier)' == ''">$(RuntimeIdentifier)</LuauThingyRuntimeIdentifier>
+      <LuauThingyRuntimeIdentifier Condition="'$(LuauThingyRuntimeIdentifier)' == ''">$(NETCoreSdkPortableRuntimeIdentifier)</LuauThingyRuntimeIdentifier>
+    </PropertyGroup>
+  </Target>
+
+  <Target Name="AddLuauThingySharedLibrary"
+          DependsOnTargets="ResolveLuauThingyRuntimeIdentifier"
+          BeforeTargets="AssignTargetPaths"
+          Condition="'$(_LuauThingyNeedsNative)' == 'true'">
+    <ItemGroup>
+      <_LuauThingyNativeLibrary Include="$(LuauThingyNativeLibraries)" />
+    </ItemGroup>
+
+    <MSBuild Projects="$(LuauThingyNativeProject)"
+             Targets="BuildLuau"
+             Properties="LuauLibrary=%(_LuauThingyNativeLibrary.Identity);LuauRuntimeIdentifier=$(LuauThingyRuntimeIdentifier);LuauLinkage=shared;LuauThingyNativeConfiguration=$(LuauThingyNativeConfiguration)"
+             RemoveProperties="$(_LuauThingyGlobalPropertiesToRemove)">
+      <Output TaskParameter="TargetOutputs" ItemName="_LuauThingySharedLibrary" />
+    </MSBuild>
+
+    <ItemGroup>
+      <_LuauThingySharedLibrary>
+        <CopyToPublishDirectory>Always</CopyToPublishDirectory>
+      </_LuauThingySharedLibrary>
+      <_LuauThingySharedLibrary Condition="'$(_LuauThingyLinkStatically)' == 'true' and ('%(Filename)' == 'luau' or '%(Filename)' == 'libluau')">
+        <CopyToPublishDirectory>Never</CopyToPublishDirectory>
+      </_LuauThingySharedLibrary>
+      <None Include="@(_LuauThingySharedLibrary)" Link="%(Filename)%(Extension)" CopyToOutputDirectory="IfDifferent" Visible="false" />
+    </ItemGroup>
+  </Target>
+
+  <Target Name="AddLuauThingyStaticLibrary"
+          DependsOnTargets="ResolveLuauThingyRuntimeIdentifier"
+          BeforeTargets="SetupOSSpecificProps"
+          Condition="'$(_LuauThingyNeedsNative)' == 'true' and '$(_LuauThingyLinkStatically)' == 'true'">
+    <MSBuild Projects="$(LuauThingyNativeProject)"
+             Targets="BuildLuau"
+             Properties="LuauRuntimeIdentifier=$(LuauThingyRuntimeIdentifier);LuauLinkage=static;LuauThingyNativeConfiguration=$(LuauThingyNativeConfiguration)"
+             RemoveProperties="$(_LuauThingyGlobalPropertiesToRemove)">
+      <Output TaskParameter="TargetOutputs" ItemName="_LuauThingyStaticLibrary" />
+    </MSBuild>
+
+    <ItemGroup>
+      <DirectPInvoke Include="luau" />
+      <NativeLibrary Include="@(_LuauThingyStaticLibrary)" />
+    </ItemGroup>
+  </Target>
+
+  <Target Name="AddLuauToPackage">
+    <PropertyGroup>
+      <LuauThingyPackRuntimeIdentifiers Condition="'$(LuauThingyPackRuntimeIdentifiers)' == ''">$(NETCoreSdkPortableRuntimeIdentifier)</LuauThingyPackRuntimeIdentifiers>
+      <LuauThingyPackRuntimeIdentifiers Condition="'$(LuauThingyPackRuntimeIdentifiers)' == 'all'">$(LuauThingyNativeSupportedRuntimeIdentifiers)</LuauThingyPackRuntimeIdentifiers>
+    </PropertyGroup>
+
+    <ItemGroup>
+      <_LuauPackRuntimeIdentifier Include="$([MSBuild]::Unescape('$(LuauThingyPackRuntimeIdentifiers)'))" />
+      <_LuauPackProject Include="$(LuauThingyNativeProject)" AdditionalProperties="LuauLinkage=shared" />
+      <_LuauPackProject Include="$(LuauThingyNativeProject)" AdditionalProperties="LuauLinkage=static" Condition="'$(LuauThingyPackLibrary)' == 'luau'" />
+    </ItemGroup>
+
+    <MSBuild Projects="@(_LuauPackProject)"
+             Targets="BuildLuau"
+             BuildInParallel="true"
+             Properties="LuauLibrary=$(LuauThingyPackLibrary);LuauRuntimeIdentifier=%(_LuauPackRuntimeIdentifier.Identity);LuauThingyNativeConfiguration=$(LuauThingyNativeConfiguration)"
+             RemoveProperties="$(_LuauThingyGlobalPropertiesToRemove)" />
+
+    <ItemGroup>
+      <TfmSpecificPackageFile Include="$(LuauThingyNativeBinariesRoot)%(_LuauPackRuntimeIdentifier.Identity)/native/*" PackagePath="runtimes/%(_LuauPackRuntimeIdentifier.Identity)/native/" Condition="'$(LuauThingyPackLibrary)' == 'luau'" />
+      <TfmSpecificPackageFile Include="$(LuauThingyNativeBinariesRoot)%(_LuauPackRuntimeIdentifier.Identity)/static/*" PackagePath="static/%(_LuauPackRuntimeIdentifier.Identity)/" Condition="'$(LuauThingyPackLibrary)' == 'luau'" />
+      <TfmSpecificPackageFile Include="$(LuauThingyNativeBinariesRoot)%(_LuauPackRuntimeIdentifier.Identity)/analysis/*" PackagePath="runtimes/%(_LuauPackRuntimeIdentifier.Identity)/native/" Condition="'$(LuauThingyPackLibrary)' == 'luau_analysis'" />
+      <TfmSpecificPackageFile Include="$(MSBuildThisFileDirectory)../luau/LICENSE.txt;$(MSBuildThisFileDirectory)../luau/lua_LICENSE.txt" PackagePath="licenses/luau/" />
+    </ItemGroup>
+  </Target>
+
+</Project>
